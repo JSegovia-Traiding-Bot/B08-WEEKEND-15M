@@ -1,0 +1,30 @@
+name: BOT 08 Weekend Shadow 15m
+
+on:
+  schedule:
+    - cron: '2,17,32,47 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  ejecutar-bot08-wk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install requests pandas numpy
+      - name: Ejecutar ciclo 15m
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python 03_BOT_GITHUB_SHADOW.py
+      - name: Guardar memoria del bot
+        run: |
+          git config user.name "B08-WK Shadow"
+          git config user.email "bot08wk@lab.local"
+          git add -A
+          git diff --quiet && git diff --staged --quiet || (git commit -m "Actualizacion vela 15m" && git push)
