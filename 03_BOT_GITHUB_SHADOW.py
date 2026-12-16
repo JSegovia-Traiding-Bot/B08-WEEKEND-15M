@@ -92,8 +92,8 @@ def preparar_datos(df):
          (pd.Series(H).shift(2) > pd.Series(H).shift(1)) & (pd.Series(H).shift(2) > pd.Series(H))
     sl = (pd.Series(L).shift(2) < pd.Series(L).shift(3)) & (pd.Series(L).shift(2) < pd.Series(L).shift(4)) & \
          (pd.Series(L).shift(2) < pd.Series(L).shift(1)) & (pd.Series(L).shift(2) < pd.Series(L))
-    m["piv_h"] = np.where(sh, pd.Series(H).shift(2), np.nan).ffill()
-    m["piv_l"] = np.where(sl, pd.Series(L).shift(2), np.nan).ffill()
+    m["piv_h"] = pd.Series(np.where(sh, pd.Series(H).shift(2), np.nan)).ffill().values
+    m["piv_l"] = pd.Series(np.where(sl, pd.Series(L).shift(2), np.nan)).ffill().values
     return m.dropna(subset=["piv_h","piv_l","atr15","vsma15"]).reset_index(drop=True)
 
 def evaluar_senal_wk(df):
