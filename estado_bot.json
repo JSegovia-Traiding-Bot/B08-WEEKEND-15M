@@ -1,6 +1,14 @@
 {
   "balance": 60.0,
-  "ultimas_velas": {},
+  "ultimas_velas": {
+    "UNIUSDT": 1797435000000,
+    "AVAXUSDT": 1797435000000,
+    "LINKUSDT": 1797435000000,
+    "ATOMUSDT": 1797435000000,
+    "SOLUSDT": 1797435000000,
+    "NEARUSDT": 1797435000000,
+    "BNBUSDT": 1797435000000
+  },
   "posiciones": {},
   "historial": []
 }
