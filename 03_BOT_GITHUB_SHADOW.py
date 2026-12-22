@@ -24,7 +24,7 @@ def enviar_telegram(msg):
                 requests.post(url, json={"chat_id": cid, "text": msg, "parse_mode": "Markdown"}, timeout=15)
                 break
             except Exception as e:
-                print(f"Error Telegram (intento {intento + 1}):", e)
+                print(f"Error Telegram (intento {intent + 1}):", e)
                 time.sleep(2)
 
 def cargar_estado():
@@ -47,34 +47,43 @@ def ajustar_lote(sym, qty_t, precio):
     qty = round(math.floor(qty_t / r["step"]) * r["step"], 6)
     return qty if (qty >= r["min_q"] and (qty * precio) >= r["min_n"]) else 0.0
 
-def descargar_futuros_15m(sym, limite=950):
+def descargar_vela_gate(contrato, intervalo, limite=1000):
+    url_g = PROTO + "/".join(["api.gateio.ws", "api", "v4", "futures", "usdt", "candlesticks"])
+    r = requests.get(url_g, params={"contract": contrato, "interval": intervalo, "limit": min(limite, 1000)}, timeout=15)
+    if r.status_code == 200:
+        lista = r.json()
+        if lista and len(lista) > 50:
+            df = pd.DataFrame(lista)[["t", "o", "h", "l", "c", "v"]].iloc[:-1].reset_index(drop=True)
+            df.columns = ["ot", "o", "h", "l", "c", "v"]
+            for col in ["o", "h", "l", "c", "v"]:
+                df[col] = df[col].astype(float)
+            df["ot"] = (df["ot"].astype(np.int64)) * 1000
+            return df
+    else:
+        print(f"[WARN] {contrato} ({intervalo}) HTTP {r.status_code}")
+    return pd.DataFrame()
+
+def descargar_futuros_15m(sym, limite=1000):
     try:
         contrato = sym.replace("USDT", "_USDT")
-        url_g = PROTO + "/".join(["api.gateio.ws", "api", "v4", "futures", "usdt", "candlesticks"])
-        r = requests.get(url_g, params={"contract": contrato, "interval": "15m", "limit": min(limite, 1000)}, timeout=15)
-        if r.status_code == 200:
-            lista = r.json()
-            if lista and len(lista) > 50:
-                df = pd.DataFrame(lista)[["t", "o", "h", "l", "c", "v"]].iloc[:-1].reset_index(drop=True)
-                df.columns = ["ot", "o", "h", "l", "c", "v"]
-                for col in ["o", "h", "l", "c", "v"]:
-                    df[col] = df[col].astype(float)
-                df["ot"] = (df["ot"].astype(np.int64)) * 1000
-                return preparar_datos(df)
-        else:
-            print(f"[WARN] {contrato} HTTP {r.status_code}")
+        df_15m = descargar_vela_gate(contrato, "15m", limite)
+        df_1h = descargar_vela_gate(contrato, "1h", 1000)
+        if not df_15m.empty and not df_1h.empty and len(df_1h) >= 210:
+            return preparar_datos(df_15m, df_1h)
     except Exception as e:
         print(f"[ERR] {sym}: {e}")
     return pd.DataFrame()
 
-def preparar_datos(df):
+def preparar_datos(df, df_1h):
     df["dt"] = pd.to_datetime(df["ot"], unit="ms", utc=True)
     df["dt_vet"] = df["dt"].dt.tz_convert("Etc/GMT+4")
     df["h_key"] = df["dt"].dt.floor("1h")
     tr15 = np.maximum(df["h"]-df["l"], np.maximum(abs(df["h"]-df["c"].shift(1)), abs(df["l"]-df["c"].shift(1))))
     df["atr15"] = tr15.ewm(alpha=1/14, adjust=False).mean()
     df["vsma15"] = df["v"].rolling(20).mean()
-    d1 = df.set_index("dt").resample("1h").agg({"o":"first","h":"max","l":"min","c":"last"}).dropna()
+
+    df_1h["dt"] = pd.to_datetime(df_1h["ot"], unit="ms", utc=True)
+    d1 = df_1h.set_index("dt")[["o", "h", "l", "c"]].sort_index()
     tr1 = np.maximum(d1["h"]-d1["l"], np.maximum(abs(d1["h"]-d1["c"].shift(1)), abs(d1["l"]-d1["c"].shift(1))))
     d1["atr1"] = tr1.ewm(alpha=1/14, adjust=False).mean()
     d1["ema200"] = d1["c"].ewm(span=200, adjust=False).mean()
@@ -97,7 +106,7 @@ def preparar_datos(df):
          (pd.Series(L).shift(2) < pd.Series(L).shift(1)) & (pd.Series(L).shift(2) < pd.Series(L))
     m["piv_h"] = pd.Series(np.where(sh, pd.Series(H).shift(2), np.nan)).ffill().values
     m["piv_l"] = pd.Series(np.where(sl, pd.Series(L).shift(2), np.nan)).ffill().values
-    return m.dropna(subset=["piv_h","piv_l","atr15","vsma15"]).reset_index(drop=True)
+    return m.dropna(subset=["piv_h","piv_l","atr15","vsma15","fvg_d"]).reset_index(drop=True)
 
 def evaluar_senal_wk_hasta(df, idx_fin):
     C, H, L, ATR = df["c"].values, df["h"].values, df["l"].values, df["atr15"].values
@@ -127,7 +136,7 @@ def evaluar_senal_wk_hasta(df, idx_fin):
 def ejecutar_ciclo():
     st = cargar_estado()
     for sym in ACTIVOS:
-        df = descargar_futuros_15m(sym, 950)
+        df = descargar_futuros_15m(sym, 1000)
         if df.empty or len(df) < 50: continue
         ult_registrada = st.get("ultimas_velas", {}).get(sym, 0)
         if ult_registrada == 0:
